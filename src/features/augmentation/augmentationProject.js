@@ -115,7 +115,7 @@ export async function loadRecipeSources({
           if (source?.schemaVersion !== AUGMENTATION_SCHEMA_VERSION) {
             throw new Error("Question source has an unsupported schema.");
           }
-          if (source.sourceRevision !== grade.sourceRevision) {
+          if (source.sourceRevision !== grade.sourceRevision || (source.hintOverlayRevision ?? null) !== (grade.hintOverlayRevision ?? null) || (source.hintOverlayCovered ?? false) !== (grade.hintOverlayCovered ?? false)) {
             throw new Error("Question source revision does not match the catalog.");
           }
           sourcesByGrade[gradeSlug].push(source);

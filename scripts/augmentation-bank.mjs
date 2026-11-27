@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -73,6 +73,62 @@ function stableJson(value) {
     return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
   }
   return JSON.stringify(value);
+}
+
+// The source revision identifies the unmodified Q&A and dependencies.  Overlay
+// content gets a separate revision so selections cannot masquerade as source.
+export function applyAnswerHintOverlay(sources, manifest) {
+  if (manifest?.schemaVersion !== 1 || !Array.isArray(manifest.entries)) {
+    throw new Error("Unsupported or invalid answer-hint overlay manifest.");
+  }
+  const result = structuredClone(sources);
+  const declaredBooks = manifest.coveredBookSlugs;
+  if (declaredBooks !== undefined && (!Array.isArray(declaredBooks)
+      || declaredBooks.some((book) => typeof book !== "string" || !book)
+      || new Set(declaredBooks).size !== declaredBooks.length)) {
+    throw new Error("Invalid overlay book coverage.");
+  }
+  const coveredBooks = new Set(declaredBooks ?? manifest.entries.map((entry) => entry?.bookSlug));
+  const byIdentity = new Map();
+  const identityKey = (bookSlug, sourcePartKey, gradeSlug, canonicalId) =>
+    JSON.stringify([bookSlug, sourcePartKey, gradeSlug, canonicalId]);
+  for (const source of result) {
+    for (const question of source.sets.flatMap((set) => set.questions)) {
+      const key = identityKey(source.bookSlug, `${source.bookSlug}:${source.partNo}`, source.gradeSlug, question.canonicalId);
+      const matches = byIdentity.get(key) ?? [];
+      matches.push({ source, question });
+      byIdentity.set(key, matches);
+    }
+  }
+  const seen = new Set();
+  for (const entry of manifest.entries) {
+    if (!entry || typeof entry !== "object") throw new Error("Invalid overlay entry.");
+    if (!coveredBooks.has(entry.bookSlug)) throw new Error("Overlay entry is outside declared book coverage.");
+    const matches = byIdentity.get(identityKey(entry.bookSlug, entry.sourcePartKey, entry.gradeSlug, entry.canonicalId)) ?? [];
+    if (matches.length !== 1) throw new Error(`Overlay identity must match exactly one question: ${entry.canonicalId}`);
+    const { source, question } = matches[0];
+    const identity = `${source.key}\u0000${question.canonicalId}`;
+    if (seen.has(identity)) throw new Error(`Duplicate overlay entry: ${entry.canonicalId}`);
+    seen.add(identity);
+    if (entry.sourceRevision !== source.sourceRevision || entry.answerSha256 !== sha256(normalizeText(question.answer))) {
+      throw new Error(`Stale overlay entry: ${entry.canonicalId}`);
+    }
+    const words = question.answer.match(/\S+/gu) ?? [];
+    const numbers = entry.selectedWordNumbers;
+    if (!Array.isArray(numbers) || numbers.length > Math.floor(words.length * 33 / 100)
+        || numbers.some((n, i) => !Number.isInteger(n) || n < 1 || n > words.length || (i > 0 && n <= numbers[i - 1]))) {
+      throw new Error(`Invalid selected words: ${entry.canonicalId}`);
+    }
+    question.selectedHintWordNumbers = [...numbers];
+  }
+  for (const source of result) {
+    source.hintOverlayCovered = coveredBooks.has(source.bookSlug);
+    const selections = source.sets.flatMap((set) => set.questions)
+      .filter((question) => Object.hasOwn(question, "selectedHintWordNumbers"))
+      .map((question) => ({ canonicalId: question.canonicalId, selectedHintWordNumbers: question.selectedHintWordNumbers }));
+    source.hintOverlayRevision = sha256(stableJson({ covered: source.hintOverlayCovered, selections }));
+  }
+  return result;
 }
 
 function toPosixPath(value) {
@@ -210,8 +266,10 @@ export function buildAugmentationCatalog(sources) {
       part.textUrl = partTextUrl(source.bookSlug, source.partNo, labelSlug);
     }
     part.grades[source.gradeSlug] = {
-      url: `/assets/${source.bookSlug}/augmentation-bank/${source.gradeSlug}/${source.partNo}.json`,
+      url: `/assets/${source.bookSlug}/augmentation-bank/${source.gradeSlug}/${source.partNo}${source.hintOverlayRevision ? `-${source.sourceRevision}-${source.hintOverlayRevision}` : ""}.json`,
       sourceRevision: source.sourceRevision,
+      ...(source.hintOverlayRevision ? { hintOverlayRevision: source.hintOverlayRevision } : {}),
+      ...(source.hintOverlayRevision ? { hintOverlayCovered: source.hintOverlayCovered } : {}),
       setCount: source.setCount,
       questionCount: source.questionCount
     };
@@ -232,7 +290,7 @@ export function buildAugmentationCatalog(sources) {
       };
     });
   const catalogRevision = sha256(stableJson(
-    sortedSources.map((source) => ({ key: source.key, revision: source.sourceRevision }))
+    sortedSources.map((source) => ({ key: source.key, revision: source.sourceRevision, ...(source.hintOverlayRevision ? { hintOverlayRevision: source.hintOverlayRevision } : {}) }))
   ));
 
   return {
@@ -250,7 +308,13 @@ export async function writeJsonIfChanged(path, value) {
     return false;
   }
   await mkdir(dirname(path), { recursive: true });
-  await writeFile(path, content, "utf8");
+  const temporaryPath = `${path}.${process.pid}-${crypto.randomUUID()}.tmp`;
+  try {
+    await writeFile(temporaryPath, content, "utf8");
+    await rename(temporaryPath, path);
+  } finally {
+    await rm(temporaryPath, { force: true });
+  }
   return true;
 }
 
@@ -396,7 +460,8 @@ export async function importAugmentationBank({
   libraryRoot = DEFAULT_LIBRARY_ROOT,
   assetsRoot = DEFAULT_ASSETS_ROOT,
   bookSlug,
-  limit
+  limit,
+  overlayPath
 } = {}) {
   const plan = await planAugmentationImports({ libraryRoot, assetsRoot, bookSlug });
   const jobs = Number.isInteger(limit) && limit > 0 ? plan.jobs.slice(0, limit) : plan.jobs;
@@ -410,18 +475,25 @@ export async function importAugmentationBank({
       const questionText = await readFile(job.sourcePath, "utf8");
       const dependency = await readOptionalJson(dependencyCandidates(job.sourcePath, job.gradeSlug));
       const source = buildAugmentationSource({ ...job, questionText, dependencyPayload: dependency.value });
-      if (await writeJsonIfChanged(job.outPath, source)) {
-        written += 1;
-      } else {
-        unchanged += 1;
-      }
       sources.push(source);
     } catch (error) {
       failures.push({ key: job.key, sourcePath: job.sourcePath, error: error.message });
     }
   }
 
-  const catalog = buildAugmentationCatalog(sources);
+  if (overlayPath && failures.length) throw new Error("Overlay import aborted because source loading failed.");
+  const prepared = overlayPath
+    ? applyAnswerHintOverlay(sources, parseJsonDocument(await readFile(overlayPath, "utf8")))
+    : sources;
+  for (const source of prepared) {
+    const job = jobs.find((item) => item.key === source.key);
+    const outputPath = source.hintOverlayRevision
+      ? join(dirname(job.outPath), `${source.partNo}-${source.sourceRevision}-${source.hintOverlayRevision}.json`)
+      : job.outPath;
+    if (await writeJsonIfChanged(outputPath, source)) written += 1;
+    else unchanged += 1;
+  }
+  const catalog = buildAugmentationCatalog(prepared);
   const catalogPath = join(assetsRoot, "augmentation-catalog.json");
   await writeJsonIfChanged(catalogPath, catalog);
   return { planned: jobs.length, written, unchanged, failures, skipped: plan.skipped, catalog, catalogPath };
@@ -433,6 +505,7 @@ export function parseAugmentationCliArgs(args) {
     ["--library-root", "libraryRoot"],
     ["--assets-root", "assetsRoot"],
     ["--book", "bookSlug"],
+    ["--overlay", "overlayPath"],
     ["--limit", "limit"]
   ]);
   for (let index = 0; index < args.length; index += 1) {

@@ -22,7 +22,9 @@ var environment = new TestEnvironment(repositoryRoot);
 var tests = new (string Name, Func<Task> Run)[]
 {
     ("catalog sources are loaded authoritatively", CatalogSources),
+    ("overlay source revisions are enforced", OverlayCatalogSources),
     ("question sheets print Turkish word-count labels", QuestionSheetWordCountLabel),
+    ("selected hints appear in normal and mobile question sheets", SelectedHints),
     ("export titles include their school grade", GradeDocumentTitle),
     ("stale catalog revisions are rejected", StaleRevision),
     ("job creation is idempotent and cancellation is terminal", JobLifecycle),
@@ -61,6 +63,30 @@ async Task CatalogSources()
     Assert(prepared.OrderedParts.Select(part => part.Key).SequenceEqual(request.OrderedPartKeys), "Part order changed.");
     Assert(prepared.SourcesByGrade["5-sinif"].Count == 2, "Expected both source banks.");
     Assert(prepared.SourcesByGrade["5-sinif"].Values.All(source => source.QuestionCount > 0), "An empty source was loaded.");
+}
+
+async Task OverlayCatalogSources()
+{
+    var root = Path.Combine(temporaryRoot, "overlay-catalog");
+    var sourceRevision = new string('a', 64);
+    var overlayRevision = new string('b', 64);
+    var url = $"/assets/book/augmentation-bank/5-sinif/p01-{sourceRevision}-{overlayRevision}.json";
+    var sourceDirectory = Path.Combine(root, "book", "augmentation-bank", "5-sinif");
+    Directory.CreateDirectory(sourceDirectory);
+    var sourcePath = Path.Combine(sourceDirectory, $"p01-{sourceRevision}-{overlayRevision}.json");
+    var catalog = new { schemaVersion = 1, catalogRevision = "catalog", books = new[] { new { slug = "book", title = "Book", bookOrder = 0, parts = new[] { new { key = "book:p01", partNo = "p01", partNumber = 1, title = "Part", grades = new Dictionary<string, object> { ["5-sinif"] = new { url, sourceRevision, hintOverlayRevision = overlayRevision, hintOverlayCovered = true } } } } } } };
+    await File.WriteAllTextAsync(Path.Combine(root, "augmentation-catalog.json"), JsonSerializer.Serialize(catalog));
+    var source = new { schemaVersion = 1, sourceRevision, hintOverlayRevision = overlayRevision, hintOverlayCovered = true, questionCount = 1, sets = new[] { new { setNumber = 1, questions = new[] { new { canonicalId = "book:p01:5-sinif:S1Q1", selectedHintWordNumbers = new[] { 2 } } } } } };
+    await File.WriteAllTextAsync(sourcePath, JsonSerializer.Serialize(source));
+    var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> { ["Augmentation:AssetsRoot"] = root }).Build();
+    var repository = new CatalogRepository(config, environment);
+    var request = new ExportCreateRequest(1, "catalog", "project", "Title", "book", "book:p01", ["book:p01"], ["5-sinif"]);
+    var loaded = await repository.LoadAsync(request, CancellationToken.None);
+    Assert(loaded.SourcesByGrade["5-sinif"]["book:p01"].Sets[0].Questions[0].SelectedHintWordNumbers!.SequenceEqual([2]), "Overlay selection was not loaded.");
+    await File.WriteAllTextAsync(sourcePath, JsonSerializer.Serialize(new { schemaVersion = 1, sourceRevision, hintOverlayRevision = overlayRevision, hintOverlayCovered = false }));
+    await AssertThrows<InvalidOperationException>(() => repository.LoadAsync(request, CancellationToken.None), "Mismatched coverage was accepted.");
+    await File.WriteAllTextAsync(sourcePath, JsonSerializer.Serialize(new { schemaVersion = 1, sourceRevision, hintOverlayRevision = "stale" }));
+    await AssertThrows<InvalidOperationException>(() => repository.LoadAsync(request, CancellationToken.None), "Stale overlay revision was accepted.");
 }
 
 async Task StaleRevision()
@@ -102,7 +128,7 @@ Task QuestionSheetWordCountLabel()
         "GenerateQuestionSheet",
         BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("GenerateQuestionSheet method was not found.");
-    method.Invoke(null, [outputPath, result, "Word Count Label Test", false]);
+    method.Invoke(null, [outputPath, result, "Word Count Label Test", false, QAGeneratorLib.Models.AnswerHintMode.LegacyPrefix]);
 
     using var archive = ZipFile.OpenRead(outputPath);
     using var stream = archive.GetEntry("word/document.xml")?.Open()
@@ -111,6 +137,31 @@ Task QuestionSheetWordCountLabel()
     var documentXml = reader.ReadToEnd();
     Assert(documentXml.Contains("6 kelime", StringComparison.Ordinal), "Expected the question sheet to print '(6 kelime)'.");
     Assert(!documentXml.Contains("(6 )", StringComparison.Ordinal), "The bare word-count marker '(6 )' remained in the document.");
+    return Task.CompletedTask;
+}
+
+Task SelectedHints()
+{
+    var method = typeof(DocumentArtifactGenerator).GetMethod("GenerateQuestionSheet", BindingFlags.NonPublic | BindingFlags.Static)
+        ?? throw new InvalidOperationException("GenerateQuestionSheet method was not found.");
+    foreach (var mobile in new[] { false, true })
+    {
+        var path = Path.Combine(temporaryRoot, $"hint-{mobile}.docx");
+        var question = new AugmentedQuestion { DisplayQuestion = "Question?", Answer = "one two three four five six", SelectedHintWordNumbers = [3], HintOverlayCovered = true };
+        var missing = new AugmentedQuestion { DisplayQuestion = "Missing hint?", Answer = "secret answer stays hidden", HintOverlayCovered = true };
+        var uncovered = new AugmentedQuestion { DisplayQuestion = "Legacy hint?", Answer = "legacy second third fourth" };
+        var result = new GradeAugmentationResult { SelectedSets = [new AugmentedSet { SetNumber = 1, Questions = [question, missing, uncovered] }] };
+        method.Invoke(null, [path, result, "Title", mobile, QAGeneratorLib.Models.AnswerHintMode.SelectedWords]);
+        using var archive = ZipFile.OpenRead(path);
+        using var reader = new StreamReader(archive.GetEntry("word/document.xml")!.Open());
+        var xml = reader.ReadToEnd();
+        Assert(xml.Contains("                three", StringComparison.Ordinal), "Selected word and mask are missing.");
+        Assert(xml.Contains("one two three four five six", StringComparison.Ordinal), "Full answer is missing.");
+        var answerKey = xml.IndexOf("CEVAP ANAHTARI", StringComparison.Ordinal);
+        Assert(answerKey > 0 && !xml[..answerKey].Contains("secret", StringComparison.Ordinal), "Missing hint exposed a legacy prefix.");
+        Assert(xml[..answerKey].Contains("legacy", StringComparison.Ordinal), "Uncovered question lost its legacy prefix.");
+        Assert(xml[answerKey..].Contains("secret answer stays hidden", StringComparison.Ordinal), "Missing-hint answer key is incomplete.");
+    }
     return Task.CompletedTask;
 }
 

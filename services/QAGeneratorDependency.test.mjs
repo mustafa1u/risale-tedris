@@ -4,7 +4,7 @@ import { access, readFile } from "node:fs/promises";
 import { describe, it } from "node:test";
 
 const root = new URL("../", import.meta.url);
-const packageVersion = "4.1.13";
+const packageVersion = "4.1.14-rissor-hints.2";
 const projectPaths = [
   "services/Rissor.Augmentation.Export/Rissor.Augmentation.Export.csproj",
   "scripts/study-preselector/StudyPreselector.csproj"

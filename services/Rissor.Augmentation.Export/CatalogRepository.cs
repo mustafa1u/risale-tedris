@@ -65,10 +65,12 @@ public sealed class CatalogRepository
                 var catalogPart = partLookup[part.Key].Part;
                 if (!catalogPart.Grades.TryGetValue(gradeSlug, out var catalogGrade))
                     throw new InvalidOperationException($"Grade '{gradeSlug}' is unavailable for {part.Key}.");
-                var sourcePath = SafeSourcePath(part.BookSlug, gradeSlug, part.PartNo);
+                var sourcePath = SafeSourcePath(part.BookSlug, gradeSlug, part.PartNo, catalogGrade);
                 var source = await ReadAsync<PartGradeSource>(sourcePath, cancellationToken)
                     ?? throw new InvalidOperationException($"Question source could not be read: {part.Key}:{gradeSlug}");
-                if (source.SchemaVersion != 1 || !string.Equals(source.SourceRevision, catalogGrade.SourceRevision, StringComparison.Ordinal))
+                if (source.SchemaVersion != 1 || !string.Equals(source.SourceRevision, catalogGrade.SourceRevision, StringComparison.Ordinal)
+                    || !string.Equals(source.HintOverlayRevision, catalogGrade.HintOverlayRevision, StringComparison.Ordinal)
+                    || source.HintOverlayCovered != catalogGrade.HintOverlayCovered)
                     throw new InvalidOperationException($"Question source revision mismatch: {part.Key}:{gradeSlug}");
                 totalQuestions += source.QuestionCount;
                 if (totalQuestions > 20_000)
@@ -81,18 +83,27 @@ public sealed class CatalogRepository
         return new PreparedExportInput(request, orderedParts, grades);
     }
 
-    private string SafeSourcePath(string bookSlug, string gradeSlug, string partNo)
+    private string SafeSourcePath(string bookSlug, string gradeSlug, string partNo, CatalogGrade grade)
     {
         static bool SafeToken(string value) => value.Length is > 0 and <= 80
             && value.All(character => char.IsAsciiLetterOrDigit(character) || character is '-');
         if (!SafeToken(bookSlug) || !SafeToken(gradeSlug) || !SafeToken(partNo))
             throw new InvalidOperationException("Catalog contains an unsafe source path token.");
+        static bool IsHash(string? value) => value is { Length: 64 }
+            && value.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f');
+        if (grade.HintOverlayRevision != null && (!IsHash(grade.HintOverlayRevision) || !IsHash(grade.SourceRevision)))
+            throw new InvalidOperationException("Catalog contains an invalid revision.");
+        var filename = grade.HintOverlayRevision == null ? $"{partNo}.json"
+            : $"{partNo}-{grade.SourceRevision}-{grade.HintOverlayRevision}.json";
+        var expectedUrl = $"/assets/{bookSlug}/augmentation-bank/{gradeSlug}/{filename}";
+        if (!string.Equals(grade.Url, expectedUrl, StringComparison.Ordinal))
+            throw new InvalidOperationException("Catalog contains an invalid source URL.");
         var path = Path.GetFullPath(Path.Combine(
             _assetsRoot,
             bookSlug,
             "augmentation-bank",
             gradeSlug,
-            $"{partNo}.json"));
+            filename));
         if (!path.StartsWith(_assetsRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             throw new InvalidOperationException("Resolved question source escaped the configured assets root.");
         return path;
@@ -139,6 +150,8 @@ public sealed class CatalogGrade
 {
     public string Url { get; set; } = "";
     public string SourceRevision { get; set; } = "";
+    public string? HintOverlayRevision { get; set; }
+    public bool HintOverlayCovered { get; set; }
     public int SetCount { get; set; }
     public int QuestionCount { get; set; }
 }

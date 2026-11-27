@@ -2,6 +2,8 @@ using Rissor.Augmentation.Core;
 
 var tests = new (string Name, Action Run)[]
 {
+    ("hint selections survive redistribution", HintSelectionsSurviveRedistribution),
+    ("hint coverage follows the original part", HintCoverageFollowsPart),
     ("exact redistribution thresholds", ExactThresholds),
     ("redistribution uses source question position order", PositionOrderRedistribution),
     ("part order survives redistribution", PartOrder),
@@ -25,6 +27,33 @@ foreach (var test in tests)
     }
 }
 return failures.Count == 0 ? 0 : 1;
+
+static void HintSelectionsSurviveRedistribution()
+{
+    var part = Part("p01", 1);
+    var source = Source(part, [2, 2]);
+    source.Sets[0].Questions[0].SelectedHintWordNumbers = [2];
+    source.Sets[0].Questions[1].SelectedHintWordNumbers = [];
+    var result = new AugmentationEngine().AugmentGrade(part.Key, "5-sinif", [part],
+        new Dictionary<string, PartGradeSource> { [part.Key] = source });
+    var questions = result.SelectedSets.SelectMany(set => set.Questions).ToDictionary(q => q.SourceQuestionId);
+    Assert(questions["S1Q1"].SelectedHintWordNumbers!.SequenceEqual([2]), "Selected words were lost.");
+    Assert(questions["S1Q2"].SelectedHintWordNumbers is { Count: 0 }, "Explicit no-hint was lost.");
+    Assert(questions["S2Q1"].SelectedHintWordNumbers == null, "Missing selection must stay missing.");
+}
+
+static void HintCoverageFollowsPart()
+{
+    var covered = Part("p01", 1);
+    var legacy = Part("p02", 2);
+    var coveredSource = Source(covered, [2, 2]);
+    coveredSource.HintOverlayCovered = true;
+    var legacySource = Source(legacy, [2, 2]);
+    var result = new AugmentationEngine().AugmentGrade(covered.Key, "5-sinif", [covered, legacy],
+        new Dictionary<string, PartGradeSource> { [covered.Key] = coveredSource, [legacy.Key] = legacySource });
+    foreach (var q in result.SelectedSets.SelectMany(set => set.Questions))
+        Assert(q.HintOverlayCovered == (q.SourcePartKey == covered.Key), "Hint coverage was lost during redistribution.");
+}
 
 static void ExactThresholds()
 {

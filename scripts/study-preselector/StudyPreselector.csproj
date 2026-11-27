@@ -9,7 +9,7 @@
 
   <ItemGroup>
     <ProjectReference Include="$(QAGeneratorLibProject)" Condition="'$(QAGeneratorLibProject)' != '' and Exists('$(QAGeneratorLibProject)')" />
-    <PackageReference Include="QAGeneratorLib" Version="4.1.13" Condition="'$(QAGeneratorLibProject)' == ''" />
+    <PackageReference Include="QAGeneratorLib" Version="4.1.14-rissor-hints.2" Condition="'$(QAGeneratorLibProject)' == ''" />
   </ItemGroup>
   <Target Name="RequireQAGeneratorLibSourceOverride" BeforeTargets="PrepareForBuild" Condition="'$(QAGeneratorLibProject)' != '' and !Exists('$(QAGeneratorLibProject)')">
     <Error Text="The QAGeneratorLib source override was not found at '$(QAGeneratorLibProject)'. Correct QAGENERATOR_LIB_PROJECT or unset it to use the repository-local package." />

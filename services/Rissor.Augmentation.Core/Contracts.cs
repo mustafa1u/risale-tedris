@@ -19,6 +19,7 @@ public class SourceQuestion
     public string Answer { get; set; } = "";
     public int WordCount { get; set; }
     public string Hint { get; set; } = "";
+    public List<int>? SelectedHintWordNumbers { get; set; }
     public List<string> DependsOn { get; set; } = [];
 }
 
@@ -42,6 +43,8 @@ public sealed class PartGradeSource
     public string Title { get; set; } = "";
     public string SourcePath { get; set; } = "";
     public string SourceRevision { get; set; } = "";
+    public string? HintOverlayRevision { get; set; }
+    public bool HintOverlayCovered { get; set; }
     public int SetCount { get; set; }
     public int QuestionCount { get; set; }
     public List<SourceSet> Sets { get; set; } = [];
@@ -49,6 +52,7 @@ public sealed class PartGradeSource
 
 public sealed class AugmentedQuestion : SourceQuestion
 {
+    public bool HintOverlayCovered { get; set; }
     public string SourcePartKey { get; set; } = "";
     public string SourceBookSlug { get; set; } = "";
     public string SourceBookTitle { get; set; } = "";

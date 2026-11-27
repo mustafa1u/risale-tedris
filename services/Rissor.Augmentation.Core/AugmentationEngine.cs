@@ -28,7 +28,7 @@ public sealed class AugmentationEngine
             for (var setIndex = 0; setIndex < baseSetCount; setIndex++)
             {
                 merged[setIndex].Questions.AddRange(normalized[setIndex].Questions.Select(question =>
-                    Decorate(question, part, partOrder, includeBookName)));
+                    Decorate(question, part, partOrder, includeBookName, source.HintOverlayCovered)));
             }
         }
 
@@ -61,7 +61,7 @@ public sealed class AugmentationEngine
         return result;
     }
 
-    private static AugmentedQuestion Decorate(SourceQuestion question, PartRef part, int partOrder, bool includeBookName)
+    private static AugmentedQuestion Decorate(SourceQuestion question, PartRef part, int partOrder, bool includeBookName, bool hintOverlayCovered)
     {
         var label = includeBookName ? $"{part.BookTitle} {part.PartNo}" : part.PartNo;
         return new AugmentedQuestion
@@ -74,6 +74,8 @@ public sealed class AugmentationEngine
             Answer = question.Answer,
             WordCount = question.WordCount,
             Hint = question.Hint,
+            SelectedHintWordNumbers = question.SelectedHintWordNumbers is null ? null : [.. question.SelectedHintWordNumbers],
+            HintOverlayCovered = hintOverlayCovered,
             DependsOn = [.. question.DependsOn],
             SourcePartKey = part.Key,
             SourceBookSlug = part.BookSlug,
@@ -392,11 +394,13 @@ public sealed class AugmentationEngine
         Answer = source.Answer,
         WordCount = source.WordCount,
         Hint = source.Hint,
+        SelectedHintWordNumbers = source.SelectedHintWordNumbers is null ? null : [.. source.SelectedHintWordNumbers],
         DependsOn = [.. source.DependsOn]
     };
 
     private static AugmentedQuestion CloneAugmented(AugmentedQuestion source) => new()
     {
+        HintOverlayCovered = source.HintOverlayCovered,
         CanonicalId = source.CanonicalId,
         SourceQuestionId = source.SourceQuestionId,
         SourceSetNumber = source.SourceSetNumber,
@@ -405,6 +409,7 @@ public sealed class AugmentationEngine
         Answer = source.Answer,
         WordCount = source.WordCount,
         Hint = source.Hint,
+        SelectedHintWordNumbers = source.SelectedHintWordNumbers is null ? null : [.. source.SelectedHintWordNumbers],
         DependsOn = [.. source.DependsOn],
         SourcePartKey = source.SourcePartKey,
         SourceBookSlug = source.SourceBookSlug,

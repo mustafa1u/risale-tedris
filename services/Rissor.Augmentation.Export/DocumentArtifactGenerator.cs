@@ -22,11 +22,15 @@ public sealed class DocumentArtifactGenerator
         };
 
     private readonly string _soffice;
+    private readonly AnswerHintMode _answerHintMode;
 
     public string SofficePath => _soffice;
 
     public DocumentArtifactGenerator(IConfiguration configuration)
     {
+        var mode = configuration["Augmentation:AnswerHintMode"] ?? nameof(AnswerHintMode.LegacyPrefix);
+        if (!Enum.TryParse<AnswerHintMode>(mode, false, out _answerHintMode) || !Enum.IsDefined(_answerHintMode))
+            throw new InvalidOperationException("Augmentation:AnswerHintMode must be LegacyPrefix or SelectedWords.");
         _soffice = configuration["Augmentation:SofficePath"]
             ?? Environment.GetEnvironmentVariable("SOFFICE_PATH")
             ?? (OperatingSystem.IsWindows()
@@ -57,8 +61,8 @@ public sealed class DocumentArtifactGenerator
             var documentTitle = GradeDocumentTitle(gradeSlug, input.Request.Title);
             var paths = new GeneratedPaths(job.DirectoryPath, baseName);
 
-            GenerateQuestionSheet(paths.QuestionSheetDocx, result, documentTitle, mobile: false);
-            GenerateQuestionSheet(paths.MobileQuestionSheetDocx, result, documentTitle, mobile: true);
+            GenerateQuestionSheet(paths.QuestionSheetDocx, result, documentTitle, mobile: false, _answerHintMode);
+            GenerateQuestionSheet(paths.MobileQuestionSheetDocx, result, documentTitle, mobile: true, _answerHintMode);
             GenerateFlashcards(paths.FlashcardDocx, result, documentTitle, gradeSlug, mobile: false);
             GenerateFlashcards(paths.MobileFlashcardDocx, result, documentTitle, gradeSlug, mobile: true);
 
@@ -86,9 +90,10 @@ public sealed class DocumentArtifactGenerator
         string outputPath,
         GradeAugmentationResult result,
         string title,
-        bool mobile)
+        bool mobile,
+        AnswerHintMode hintMode)
     {
-        var sets = result.SelectedSets.Select(set => set.Questions.Select(MapQuestion).ToList()).ToList();
+        var sets = result.SelectedSets.Select(set => set.Questions.Select(question => MapQuestion(question, hintMode)).ToList()).ToList();
         var service = new QAGenServ2
         {
             GenerateQADoc = true,
@@ -130,7 +135,7 @@ public sealed class DocumentArtifactGenerator
         string gradeSlug,
         bool mobile)
     {
-        var questions = result.StudyQuestions.Select(MapQuestion).ToList();
+        var questions = result.StudyQuestions.Select(question => MapQuestion(question, AnswerHintMode.LegacyPrefix)).ToList();
         var service = new QAGenServ2
         {
             GenerateQADoc = false,
@@ -160,12 +165,15 @@ public sealed class DocumentArtifactGenerator
         ValidateDocx(outputPath);
     }
 
-    private static QuestionAnswer MapQuestion(AugmentedQuestion question) => new()
+    private static QuestionAnswer MapQuestion(AugmentedQuestion question, AnswerHintMode hintMode) => new()
     {
         Question = question.DisplayQuestion,
         Answer = question.Answer,
         WordCount = question.WordCount,
         Hint = question.Hint,
+        HintMode = hintMode == AnswerHintMode.SelectedWords && question.HintOverlayCovered
+            ? AnswerHintMode.SelectedWords : AnswerHintMode.LegacyPrefix,
+        SelectedHintWordNumbers = question.SelectedHintWordNumbers is null ? null : [.. question.SelectedHintWordNumbers],
         SourceSetNumber = question.SelectedSetNumber,
         SourceQuestionNumber = question.SelectedQuestionNumber,
         SourceQuestionId = question.FinalQuestionId

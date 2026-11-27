@@ -105,6 +105,29 @@ test("recipe source loading is lazy, deduplicated, and reports HTTP failures by 
   assert.equal(loaded.failuresByGrade["8-sinif"].length, 1);
 });
 
+test("recipe source loading rejects a mismatched overlay revision", async () => {
+  const catalog = catalogFixture();
+  const grade = catalog.books[0].parts.find((part) => part.partNo === "p07").grades["5-sinif"];
+  grade.hintOverlayRevision = "expected";
+  const loaded = await loadRecipeSources({
+    catalog, orderedPartKeys: ["book-a:p07"], gradeSlugs: ["5-sinif"],
+    fetch: async () => ({ ok: true, json: async () => ({ schemaVersion: 1, sourceRevision: "p07-5", hintOverlayRevision: "different" }) })
+  });
+  assert.equal(loaded.sourcesByGrade["5-sinif"].length, 0);
+  assert.equal(loaded.failuresByGrade["5-sinif"].length, 1);
+});
+
+test("recipe source loading rejects mismatched overlay coverage", async () => {
+  const catalog = catalogFixture();
+  const grade = catalog.books[0].parts.find((part) => part.partNo === "p07").grades["5-sinif"];
+  grade.hintOverlayCovered = true;
+  const loaded = await loadRecipeSources({
+    catalog, orderedPartKeys: ["book-a:p07"], gradeSlugs: ["5-sinif"],
+    fetch: async () => ({ ok: true, json: async () => ({ schemaVersion: 1, sourceRevision: "p07-5", hintOverlayCovered: false }) })
+  });
+  assert.equal(loaded.failuresByGrade["5-sinif"].length, 1);
+});
+
 test("catalog and source loaders forward cancellation instead of recording it as a failed grade", async () => {
   const controller = new AbortController();
   let receivedSignal;
