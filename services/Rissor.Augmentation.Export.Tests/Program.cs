@@ -26,6 +26,7 @@ var tests = new (string Name, Func<Task> Run)[]
     ("question sheets print Turkish word-count labels", QuestionSheetWordCountLabel),
     ("selected hints appear in normal and mobile question sheets", SelectedHints),
     ("export titles include their school grade", GradeDocumentTitle),
+    ("question sheets and flashcards use the readable heading", DocumentHeadings),
     ("stale catalog revisions are rejected", StaleRevision),
     ("job creation is idempotent and cancellation is terminal", JobLifecycle),
     ("missing artifacts trigger a fresh export", MissingArtifacts),
@@ -171,8 +172,57 @@ Task GradeDocumentTitle()
         "GradeDocumentTitle",
         BindingFlags.NonPublic | BindingFlags.Static)
         ?? throw new InvalidOperationException("GradeDocumentTitle method was not found.");
-    var title = method.Invoke(null, ["5-sinif", "P01 + P02 + P03"]) as string;
-    Assert(title == "5sinif P01 + P02 + P03", "The grade was not prefixed to the generated document title.");
+    var parts = new[]
+    {
+        new PartRef("11-soz:p10", "11-soz", "11. Söz", 0, "p10", 10, "Füccar ile nefsin ikazı: İnsan cihazatının yanlış sarfı / Cihazatın iki asıl gayesi", "fuccar-ile-nefsin-ikazi-insan-cihazatinin-yanlis-sarfi"),
+        new PartRef("11-soz:p11", "11-soz", "11. Söz", 0, "p11", 11, "Füccar ile nefsin ikazı: Yanlış sarfın temsille izahı ve nefsin uyarılması", "fuccar-ile-nefsin-ikazi-yanlis-sarfin-temsille-izahi"),
+        new PartRef("11-soz:p12", "11-soz", "11. Söz", 0, "p12", 12, "Hayatın gayeleri: Dokuz emir / İlk dört emir", "hayatin-gayeleri-dokuz-emir-ilk-dort-emir")
+    };
+    const string slugTitle = "P10 fuccar-ile-nefsin-ikazi-insan + P11 fuccar-ile-nefsin-ikazi-yanlis + P12 hayatin-gayeleri-dokuz-emir-ilk";
+    var title = method.Invoke(null, ["8-sinif", slugTitle, parts, "11-soz"]) as string;
+    Assert(title == "7-9. sınıf P10 Füccar ile nefsin ikazı: İnsan + P11 Füccar ile nefsin ikazı: Yanlış + P12 Hayatın gayeleri: Dokuz emir / İlk", "Original labels or grade range were not preserved.");
+    Assert((string?)method.Invoke(null, ["5-sinif", "My custom title", parts, "11-soz"]) == "4-6. sınıf My custom title", "Custom project title was not preserved.");
+    Assert((string?)method.Invoke(null, ["8-sinif", "My custom title", parts, "11-soz-eng"]) == "Grades 7-9 My custom title", "English grade label was not preserved.");
+    var filename = typeof(DocumentArtifactGenerator).GetMethod("SafeFileToken", BindingFlags.NonPublic | BindingFlags.Static)!;
+    Assert((string?)filename.Invoke(null, [slugTitle]) == "p10-fuccar-ile-nefsin-ikazi-insan-p11-fuccar-ile-nefsin-ikaz", "Filename slug behavior changed.");
+    return Task.CompletedTask;
+}
+
+Task DocumentHeadings()
+{
+    var catalog = JsonSerializer.Deserialize<AugmentationCatalog>(File.ReadAllText(Path.Combine(repositoryRoot, "assets", "augmentation-catalog.json")), new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+    var book = catalog.Books.Single(b => b.Slug == "11-soz");
+    var parts = book.Parts.Where(p => p.PartNo is "p10" or "p11" or "p12")
+        .OrderBy(p => p.PartNumber).Select(p => new PartRef(p.Key, book.Slug, book.Title, book.BookOrder, p.PartNo, p.PartNumber, p.Title, p.LabelSlug)).ToArray();
+    var titleMethod = typeof(DocumentArtifactGenerator).GetMethod("GradeDocumentTitle", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var sheetMethod = typeof(DocumentArtifactGenerator).GetMethod("GenerateQuestionSheet", BindingFlags.NonPublic | BindingFlags.Static)!;
+    var flashMethod = typeof(DocumentArtifactGenerator).GetMethod("GenerateFlashcards", BindingFlags.NonPublic | BindingFlags.Static)!;
+    const string slugTitle = "P10 fuccar-ile-nefsin-ikazi-insan + P11 fuccar-ile-nefsin-ikazi-yanlis + P12 hayatin-gayeleri-dokuz-emir-ilk";
+    var title = (string)titleMethod.Invoke(null, ["8-sinif", slugTitle, parts, "11-soz"])!;
+    var question = new AugmentedQuestion { DisplayQuestion = "Soru?", Answer = "Bir iki üç dört beş altı", SelectedSetNumber = 1, SelectedQuestionNumber = 1, FinalQuestionId = "S1Q1" };
+    var result = new GradeAugmentationResult { SelectedSets = [new AugmentedSet { SetNumber = 1, Questions = [question] }], StudyQuestions = [question] };
+    foreach (var mobile in new[] { false, true })
+    {
+        var sheet = Path.Combine(temporaryRoot, $"title-sheet-{mobile}.docx");
+        var flash = Path.Combine(temporaryRoot, $"title-flash-{mobile}.docx");
+        sheetMethod.Invoke(null, [sheet, result, title, mobile, QAGeneratorLib.Models.AnswerHintMode.LegacyPrefix]);
+        flashMethod.Invoke(null, [flash, result, title, "8-sinif", mobile]);
+        foreach (var path in new[] { sheet, flash })
+        {
+            using var archive = ZipFile.OpenRead(path);
+            using var stream = archive.GetEntry("word/document.xml")!.Open();
+            var document = System.Xml.Linq.XDocument.Load(stream);
+            System.Xml.Linq.XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+            var text = string.Concat(document.Descendants(w + "t").Select(node => node.Value));
+            Assert(text.Contains(title, StringComparison.Ordinal), $"Readable heading is missing from {Path.GetFileName(path)}.");
+            if (path == flash)
+            {
+                var label = document.Descendants(w + "p").First(p => string.Concat(p.Descendants(w + "t").Select(node => node.Value)) == title);
+                var size = int.Parse(label.Descendants(w + "sz").First().Attribute(w + "val")!.Value);
+                Assert(size <= 12, "Long flashcard label did not use automatic fit sizing.");
+            }
+        }
+    }
     return Task.CompletedTask;
 }
 

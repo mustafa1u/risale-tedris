@@ -7,7 +7,8 @@ public sealed record PartRef(
     int BookOrder,
     string PartNo,
     int PartNumber,
-    string Title);
+    string Title,
+    string LabelSlug = "");
 
 public class SourceQuestion
 {

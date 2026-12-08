@@ -48,7 +48,8 @@ public sealed class CatalogRepository
                 context.Book.BookOrder,
                 context.Part.PartNo,
                 context.Part.PartNumber,
-                context.Part.Title));
+                context.Part.Title,
+                context.Part.LabelSlug));
         }
         if (!orderedParts.Any(part => part.Key == request.BasePartKey))
             throw new InvalidOperationException("The base part is not present in the ordered composition.");
@@ -143,6 +144,7 @@ public sealed class CatalogPart
     public string PartNo { get; set; } = "";
     public int PartNumber { get; set; }
     public string Title { get; set; } = "";
+    public string LabelSlug { get; set; } = "";
     public Dictionary<string, CatalogGrade> Grades { get; set; } = new(StringComparer.Ordinal);
 }
 

@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO.Compression;
 using System.Text;
+using System.Text.RegularExpressions;
 using QAGeneratorLib.Models;
 using QAGeneratorLib.Services;
 using Rissor.Augmentation.Core;
@@ -58,7 +59,7 @@ public sealed class DocumentArtifactGenerator
                 input.SourcesByGrade[gradeSlug]);
             var code = gradeSlug.Replace("-", "", StringComparison.Ordinal);
             var baseName = $"{code}_personal-{safeTitle}-{job.Id[..8]}";
-            var documentTitle = GradeDocumentTitle(gradeSlug, input.Request.Title);
+            var documentTitle = GradeDocumentTitle(gradeSlug, input.Request.Title, input.OrderedParts, input.Request.HomeBookSlug);
             var paths = new GeneratedPaths(job.DirectoryPath, baseName);
 
             GenerateQuestionSheet(paths.QuestionSheetDocx, result, documentTitle, mobile: false, _answerHintMode);
@@ -121,11 +122,46 @@ public sealed class DocumentArtifactGenerator
         ValidateDocx(outputPath);
     }
 
-    private static string GradeDocumentTitle(string gradeSlug, string title)
+    private static string GradeDocumentTitle(string gradeSlug, string title, IReadOnlyList<PartRef> parts, string homeBookSlug)
     {
-        var normalizedGrade = gradeSlug.Replace("-", string.Empty, StringComparison.Ordinal).Trim();
+        var english = homeBookSlug.EndsWith("-eng", StringComparison.OrdinalIgnoreCase)
+            || homeBookSlug is "short-words" or "supreme-sign";
+        var normalizedGrade = (english, gradeSlug) switch
+        {
+            (false, "2-sinif") => "2-3. sınıf",
+            (false, "5-sinif") => "4-6. sınıf",
+            (false, "8-sinif") => "7-9. sınıf",
+            (false, "11-sinif") => "10-12. sınıf",
+            (false, "lisans") => "Lise sonrası",
+            (true, "2-sinif") => "Grades 2-3",
+            (true, "5-sinif") => "Grades 4-6",
+            (true, "8-sinif") => "Grades 7-9",
+            (true, "11-sinif") => "Grades 10-12",
+            (true, "lisans") => "Post-high-school",
+            _ => gradeSlug.Replace("-", "", StringComparison.Ordinal).Trim()
+        };
         var normalizedTitle = title.Trim();
+        var defaultTitle = string.Join(" + ", parts.Select(part =>
+            $"{part.PartNo.ToUpperInvariant()} {string.Join("-", part.LabelSlug.Split('-', StringSplitOptions.RemoveEmptyEntries).Take(5))}".Trim()));
+        if (parts.Count > 0 && parts.All(part => !string.IsNullOrWhiteSpace(part.LabelSlug) && !string.IsNullOrWhiteSpace(part.Title))
+            && string.Equals(normalizedTitle, defaultTitle, StringComparison.Ordinal))
+        {
+            normalizedTitle = string.Join(" + ", parts.Select(part => $"{part.PartNo.ToUpperInvariant()} {ShortPartTitle(part.Title)}".Trim()));
+        }
         return string.IsNullOrWhiteSpace(normalizedGrade) ? normalizedTitle : $"{normalizedGrade} {normalizedTitle}";
+    }
+
+    private static string ShortPartTitle(string title)
+    {
+        var tokens = Regex.Matches(title, @"\S+").Select(match => match.Value);
+        var result = new List<string>();
+        var words = 0;
+        foreach (var token in tokens)
+        {
+            result.Add(token);
+            if (token.Any(char.IsLetterOrDigit) && ++words == 5) break;
+        }
+        return string.Join(" ", result);
     }
 
     private static void GenerateFlashcards(
@@ -136,6 +172,8 @@ public sealed class DocumentArtifactGenerator
         bool mobile)
     {
         var questions = result.StudyQuestions.Select(question => MapQuestion(question, AnswerHintMode.LegacyPrefix)).ToList();
+        // Long combined headings need the library's cell-fit sizing to stay inside the fixed-height label row.
+        double? labelFontSize = title.Length > 70 ? null : mobile ? 8 : 7;
         var service = new QAGenServ2
         {
             GenerateQADoc = false,
@@ -149,7 +187,7 @@ public sealed class DocumentArtifactGenerator
             WordForWords = TurkishWordCountLabel,
             WordForFlashcardAnswer = "Cevap",
             FlashcardColorTheme = Themes[gradeSlug],
-            FlashcardLabelFontSizePt = mobile ? 8 : 7,
+            FlashcardLabelFontSizePt = labelFontSize,
             SetOfQuestions = true
         };
         service.GenerateAllDocuments(
@@ -160,7 +198,7 @@ public sealed class DocumentArtifactGenerator
             flashcardMarginPreset: mobile ? "Narrow" : null,
             flashcardHeaderFontSizePt: mobile ? 15 : null,
             flashcardBodyFontSizePt: mobile ? 15 : null,
-            flashcardLabelFontSizePt: mobile ? 8 : 7,
+            flashcardLabelFontSizePt: labelFontSize,
             flashcardColorTheme: Themes[gradeSlug]);
         ValidateDocx(outputPath);
     }

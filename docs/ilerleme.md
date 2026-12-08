@@ -1,5 +1,11 @@
 > **Yedekleme notu:** `docs/ilerleme.md` Git tarafindan yok sayilir ve commit edilmez. Her commit oncesinde bu dosyanin guncel kopyasini `D:\rissor-ag\docs\` klasorune `ilerleme-yyyyMMdd-HHmmss-fffffff.md` adiyla yedekleyin. Her yedekleme sirasinda yalnizca bu adlandirma bicimine uyan ve dort aydan eski yedek kopyalarini silin; diger dosyalara dokunmayin.
 
+## 2026-11-27 -- RISSOR 0.4.20 BELGE BASLIKLARI
+
+Birlesik soru kagidi set basliklari ve flashcard etiketleri, katalogdaki Turkce orijinal parca basliklarinin ilk bes kelimesini ve gorunur sinif araligini kullanacak sekilde duzenlendi. Varsayilan slug basliklari gosterim icin cevrilir; kullanicinin ozel basligi ve mevcut DOCX/PDF dosya adi kurali korunur. Uzun flashcard etiketlerinde kutuphane tarafindaki otomatik sigdirma etkinlestirilir. Onceki export onbellekleri yeniden belge uretilmesi icin gecersizlestirildi.
+
+Dogrulama: core ve export testleri ile export istemci testleri gecti. 11. Soz p10+p11+p12, 8-sinif icin DigitalOcean loopback canary 6 artifact uretti; soru kagidi ve flashcard DOCX basliklari istenen metinle, dosya adlari eski slug bicimiyle eslesti. Normal ve mobil PDF gorunumu incelendi. Bu surum henuz production'a alinmadi.
+
 ## 2026-11-27
 
 ### CEVAP-IPUCU-BIRLESIK-EXPORT -- Production etkinlestirme

@@ -102,6 +102,16 @@ test("export job cache drops expired and explicitly cleared jobs", () => {
   assert.equal(readCachedExportJob(project, { storage }), null);
 });
 
+test("export job cache discards documents produced before readable headings", () => {
+  const storage = storageFixture();
+  const project = projectFixture();
+  writeCachedExportJob(project, { id: "old", status: "ready", artifacts: [] }, { storage });
+  const [key, value] = [...storage.values.entries()][0];
+  storage.values.set(key, JSON.stringify({ ...JSON.parse(value), schemaVersion: 1 }));
+  assert.equal(readCachedExportJob(project, { storage }), null);
+  assert.equal(storage.values.size, 0);
+});
+
 test("createExportJob posts the compact recipe and returns an accepted job", async () => {
   const calls = [];
   const fetch = async (url, options) => {

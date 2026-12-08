@@ -3,7 +3,7 @@ const configuredApiBase = import.meta.env?.PUBLIC_AUGMENTATION_EXPORT_API
 
 export const DEFAULT_AUGMENTATION_EXPORT_API = configuredApiBase || "/api/augmentation";
 const EXPORT_JOB_CACHE_PREFIX = "rissor-ag-augmentation-export:";
-const EXPORT_JOB_CACHE_SCHEMA_VERSION = 1;
+const EXPORT_JOB_CACHE_SCHEMA_VERSION = 2;
 
 export class AugmentationExportConnectionError extends Error {
   constructor(cause) {
