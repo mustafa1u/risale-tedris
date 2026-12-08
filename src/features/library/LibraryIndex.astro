@@ -21,6 +21,13 @@ const nextBooksLabel = locale === "tr" ? "Sonraki kitaplar" : "Next books";
         <p class="lede">{text.library.lede}</p>
       </header>
 
+      {librarySummary.books.length > 0 && (
+        <div class="book-view-switch" role="group" aria-label={locale === "tr" ? "Kitap görünümü" : "Book view"}>
+          <button type="button" data-book-view="shelf" aria-pressed="true">{locale === "tr" ? "Raf görünümü" : "Shelf view"}</button>
+          <button type="button" data-book-view="list" aria-pressed="false">{locale === "tr" ? "Liste görünümü" : "List view"}</button>
+        </div>
+      )}
+
       {librarySummary.books.length === 0 ? (
         <div class="empty-state">
           {text.library.emptyManifestPrefix} <code>npm run manifest:generate</code> {text.library.emptyManifestSuffix}
@@ -74,6 +81,15 @@ const nextBooksLabel = locale === "tr" ? "Sonraki kitaplar" : "Next books";
                           ))}
                         </div>
                       </div>
+                      <ul class="book-list" data-book-list hidden>
+                        {group.books.map((book) => (
+                          <li>
+                            <a class="book-list__link" href={localizedPath(locale, `/books/${book.slug}/`)}>
+                              {book.title}
+                            </a>
+                          </li>
+                        ))}
+                      </ul>
                     </section>
                   ))}
                 </div>
@@ -87,6 +103,20 @@ const nextBooksLabel = locale === "tr" ? "Sonraki kitaplar" : "Next books";
 </BaseLayout>
 
 <script>
+  const viewStorageKey = "rissor-books-view-v1";
+  const viewButtons = document.querySelectorAll<HTMLButtonElement>("[data-book-view]");
+  const setBookView = (view: string) => {
+    const listView = view === "list";
+    document.querySelectorAll<HTMLElement>("[data-book-list]").forEach((list) => { list.hidden = !listView; });
+    document.querySelectorAll<HTMLElement>("[data-book-shelf-viewport], .book-shelf__controls").forEach((shelf) => { shelf.hidden = listView; });
+    viewButtons.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.bookView === (listView ? "list" : "shelf"))));
+    try { localStorage.setItem(viewStorageKey, listView ? "list" : "shelf"); } catch { /* Optional preference. */ }
+  };
+  let initialView = "shelf";
+  try { initialView = localStorage.getItem(viewStorageKey) ?? "shelf"; } catch { /* Use the shelf by default. */ }
+  setBookView(initialView);
+  viewButtons.forEach((button) => button.addEventListener("click", () => setBookView(button.dataset.bookView ?? "shelf")));
+
   const sectionStorageKey = "rissor-books-language-sections-v1";
   const languageSections = Array.from(document.querySelectorAll("[data-book-language-section]"));
   let savedSectionState: Record<string, boolean> = {};

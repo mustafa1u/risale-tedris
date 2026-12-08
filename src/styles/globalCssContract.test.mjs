@@ -342,7 +342,7 @@ describe("global UX CSS contract", () => {
     ]);
     assertBlockIncludes(source, ".book-card .book-card__title", [
       'font-family: "Barla © 001 Liva Nur", "Lucida Blackletter", "Palatino Linotype", Georgia, serif;',
-      "font-size: 1.63rem;",
+      "font-size: 1.331rem;",
       "font-weight: 400;",
       "text-align: center;"
     ]);

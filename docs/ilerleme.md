@@ -1,5 +1,14 @@
 > **Yedekleme notu:** `docs/ilerleme.md` Git tarafindan yok sayilir ve commit edilmez. Her commit oncesinde bu dosyanin guncel kopyasini `D:\rissor-ag\docs\` klasorune `ilerleme-yyyyMMdd-HHmmss-fffffff.md` adiyla yedekleyin. Her yedekleme sirasinda yalnizca bu adlandirma bicimine uyan ve dort aydan eski yedek kopyalarini silin; diger dosyalara dokunmayin.
 
+
+## 2026-12-08
+
+### KITAP-RAF-LISTE -- Kitaplar icin raf ve liste gorunumleri
+
+Kitap sayfasina, Turkce/Ingilizce ve kitap turu gruplarini koruyan raf ve liste gorunumu secimi eklendi. Liste gorunumunde yalnizca kitap adlari dugme gorunumlu baglantilar olarak gosterilir; secim tarayicida saklanir. Raf kapaklarinin alani onceki boyutun ucte ikisine indirildi; kapak yazilari, dil ve grup basliklari orantili kucultuldu. Turkce gorunum etiketleri UTF-8 karakterlerle duzeltildi.
+
+Dogrulama: `npx playwright test library-views.spec.mjs --config .tmp/library-playwright.config.mjs` mobil gorunumde gecti; grup baglantilari, gorunum degistirme, secimin saklanmasi ve kapak boyutu kontrol edildi. Ilgili CSS ve kutuphane sayfasi kontrolleri gecti. Daha genis kontrollerde bu degisiklikle ilgisiz iki mevcut erisilebilirlik/CSS sozlesmesi hatasi kaldi. Tam production derlemesi bu degisiklik icin calistirilmadi.
+
 ## 2026-11-27 -- RISSOR 0.4.20 BELGE BASLIKLARI
 
 Birlesik soru kagidi set basliklari ve flashcard etiketleri, katalogdaki Turkce orijinal parca basliklarinin ilk bes kelimesini ve gorunur sinif araligini kullanacak sekilde duzenlendi. Varsayilan slug basliklari gosterim icin cevrilir; kullanicinin ozel basligi ve mevcut DOCX/PDF dosya adi kurali korunur. Uzun flashcard etiketlerinde kutuphane tarafindaki otomatik sigdirma etkinlestirilir. Onceki export onbellekleri yeniden belge uretilmesi icin gecersizlestirildi.

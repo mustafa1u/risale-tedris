@@ -1984,7 +1984,7 @@ h3 {
 }
 
 .book-language-section__title {
-  font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+  font-size: clamp(1.102rem, 1.96vw, 1.47rem);
   font-weight: 760;
 }
 
@@ -2005,6 +2005,66 @@ h3 {
   padding-top: 24px;
 }
 
+.book-view-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 24px;
+}
+
+.book-view-switch button {
+  padding: 9px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+  cursor: pointer;
+  font: inherit;
+}
+
+.book-view-switch button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.book-shelf__controls[hidden], .book-shelf__viewport[hidden], .book-list[hidden] { display: none; }
+
+.book-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 8px 24px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.book-list__link {
+  display: flex;
+  align-items: center;
+  min-height: 52px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 2px 5px color-mix(in srgb, var(--text) 10%, transparent);
+  text-decoration: none;
+  font-weight: 600;
+  transition: border-color 160ms ease, color 160ms ease, background 160ms ease;
+}
+
+.book-list__link:hover {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+  background: var(--surface-muted);
+}
+.book-list__link:focus-visible, .book-view-switch button:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+
 .book-shelf {
   min-width: 0;
   scroll-margin-top: 24px;
@@ -2021,7 +2081,7 @@ h3 {
 .book-shelf__header h2,
 .book-shelf__header h3 {
   margin: 0;
-  font-size: clamp(1.35rem, 2.4vw, 1.8rem);
+  font-size: clamp(1.102rem, 1.96vw, 1.47rem);
 }
 
 .book-shelf__controls {
@@ -2071,8 +2131,8 @@ h3 {
 }
 
 .book-shelf .book-card {
-  /* 140px keeps the same aspect ratio while reducing cover surface area by about one third. */
-  width: min(140px, calc(100vw - 64px));
+  /* Scale both dimensions by sqrt(2/3), leaving two-thirds of the former area. */
+  width: min(114.31px, calc(100vw - 64px));
   flex: 0 0 auto;
   scroll-snap-align: start;
 }
@@ -2153,7 +2213,7 @@ h3 {
   margin: 0;
   color: inherit;
   font-family: "Barla © 001 Liva Nur", "Lucida Blackletter", "Palatino Linotype", Georgia, serif;
-  font-size: 1.63rem;
+  font-size: 1.331rem;
   font-weight: 400;
   line-height: 1.02;
   text-align: center;
@@ -2165,7 +2225,7 @@ h3 {
 .book-card__ornament {
   align-self: end;
   font-family: Georgia, serif;
-  font-size: 1.27rem;
+  font-size: 1.037rem;
   line-height: 1;
 }
 
